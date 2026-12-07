@@ -15,6 +15,7 @@ from pathlib import Path
 import pandas as pd
 
 from cfr_demo.config import DEVOPS_SOURCE_DIR, TICKETING_SOURCE_DIR
+from cfr_demo.contracts import native_engine
 from cfr_demo.db import get_connection
 
 # (bronze table name, source csv path)
@@ -40,6 +41,9 @@ def run() -> None:
             n = _load_csv_as_bronze(table_name, csv_path, conn)
             print(f"bronze: loaded {n:>5} raw rows from {csv_path.name:<20} -> {table_name}")
         conn.commit()
+
+        violations = native_engine.validate_bronze(conn)
+        native_engine.report(violations)
     finally:
         conn.close()
 

@@ -13,6 +13,10 @@ TICKETING_SOURCE_DIR = RAW_DIR / "ticketing_export"  # mimics a Jira/ServiceNow 
 
 DB_PATH = DATA_DIR / "warehouse.db"
 
+# CSV export of the gold tables, used only so datacontract-cli (which has no
+# SQLite backend) can test the gold contract against real data.
+GOLD_EXPORT_DIR = DATA_DIR / "gold_export"
+
 TEAMS = [
     "Payments",
     "Checkout",

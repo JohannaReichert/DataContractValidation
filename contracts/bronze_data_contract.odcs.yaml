@@ -1,0 +1,135 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:cfr-demo:bronze
+name: CFR Demo - Bronze Layer
+version: 1.0.0
+status: active
+description:
+  purpose: >
+    Structural contract for the raw landing zone. Bronze keeps every source
+    column exactly as the two mock source systems (a DevOps export and a
+    ticketing export) exported it - no type coercion, no business rules.
+  limitations: >
+    All properties are logicalType string on purpose: bronze never
+    reinterprets a source value. Only existence, non-null, and uniqueness
+    of key columns are guaranteed here. Typing and business rules start in
+    silver/gold, not here.
+
+servers:
+  - server: local_csv
+    type: local
+    path: ./data/raw/*/{model}.csv
+    format: csv
+
+schema:
+  - name: pull_requests
+    physicalType: table
+    description: >
+      Raw PR export from the mock DevOps system. Lands as-is in the SQLite
+      table bronze_pull_requests (see src/cfr_demo/bronze.py).
+    properties:
+      - name: pr_id
+        logicalType: string
+        required: true
+        unique: true
+        examples: ["PAY-PR-00001"]
+      - name: team
+        logicalType: string
+        required: true
+      - name: author
+        logicalType: string
+        required: true
+      - name: opened_at
+        logicalType: string
+        required: true
+      - name: merged_at
+        logicalType: string
+        required: false
+      - name: is_merged
+        logicalType: string
+        required: true
+      - name: lines_added
+        logicalType: string
+        required: true
+      - name: lines_deleted
+        logicalType: string
+        required: true
+      - name: files_changed
+        logicalType: string
+        required: true
+    quality:
+      - id: pr_row_count
+        metric: rowCount
+        mustBeGreaterThan: 0
+        severity: warning
+        dimension: completeness
+        description: Sanity check - the PR export should never be empty.
+
+  - name: releases
+    physicalType: table
+    description: >
+      Raw release export from the mock DevOps system. Lands as-is in the
+      SQLite table bronze_releases.
+    properties:
+      - name: release_id
+        logicalType: string
+        required: true
+        unique: true
+        examples: ["PAY-REL-0001"]
+      - name: team
+        logicalType: string
+        required: true
+      - name: release_date
+        logicalType: string
+        required: true
+      - name: version
+        logicalType: string
+        required: true
+      - name: release_type
+        logicalType: string
+        required: true
+      - name: environment
+        logicalType: string
+        required: true
+        quality:
+          - id: releases_environment_known
+            metric: invalidValues
+            arguments:
+              validValues: ["production"]
+            mustBe: 0
+            severity: warning
+            dimension: conformity
+            description: >
+              We currently only ingest production releases. Not an error -
+              a new environment showing up is informative, not necessarily
+              broken.
+
+  - name: tickets
+    physicalType: table
+    description: >
+      Raw ticket export from the mock ticketing system. Lands as-is in the
+      SQLite table bronze_tickets.
+    properties:
+      - name: ticket_id
+        logicalType: string
+        required: true
+        unique: true
+        examples: ["TCK-00101"]
+      - name: team
+        logicalType: string
+        required: true
+      - name: ticket_type
+        logicalType: string
+        required: true
+      - name: severity
+        logicalType: string
+        required: true
+      - name: created_at
+        logicalType: string
+        required: true
+      - name: resolved_at
+        logicalType: string
+        required: false
+      - name: related_release_id
+        logicalType: string
+        required: false

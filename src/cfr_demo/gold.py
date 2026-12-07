@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from cfr_demo.config import GOLD_EXPORT_DIR
+from cfr_demo.contracts import native_engine
 from cfr_demo.db import get_connection
 
 FAILURE_TICKET_TYPES = {"defect", "incident"}
@@ -134,6 +136,19 @@ def build_gold_team_monthly_metrics(conn, release_outcomes: pd.DataFrame) -> pd.
     return out
 
 
+def export_gold_to_csv(conn) -> None:
+    """Write the gold tables out as CSVs.
+
+    Only needed so datacontract-cli (which has no SQLite backend) has
+    something to run `datacontract test` against; the warehouse itself
+    stays the source of truth.
+    """
+    GOLD_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    for table in ("gold_release_outcomes", "gold_team_monthly_metrics"):
+        df = pd.read_sql_query(f"SELECT * FROM {table}", conn)
+        df.to_csv(GOLD_EXPORT_DIR / f"{table}.csv", index=False)
+
+
 def run() -> None:
     conn = get_connection()
     try:
@@ -142,6 +157,9 @@ def run() -> None:
         conn.commit()
         print(f"gold: {len(release_outcomes):>5} rows -> gold_release_outcomes")
         print(f"gold: {len(monthly):>5} rows -> gold_team_monthly_metrics")
+
+        violations = native_engine.validate_gold(conn)
+        native_engine.report(violations)
     finally:
         conn.close()
 

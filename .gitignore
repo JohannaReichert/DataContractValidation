@@ -12,3 +12,4 @@ wheels/
 # Generated sample data & local warehouse (recreated by scripts/generate_data.py + pipeline)
 /data/raw/**/*.csv
 /data/warehouse.db
+/data/gold_export/

@@ -1,0 +1,165 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: urn:cfr-demo:gold
+name: CFR Demo - Gold Layer
+version: 1.0.0
+status: active
+description:
+  purpose: >
+    Business contract for the change-failure-rate metrics consumed by the
+    Streamlit dashboard. Unlike bronze, gold properties are fully typed and
+    carry business invariants (valid-value domains, numeric ranges, and
+    cross-field consistency rules).
+  limitations: >
+    Two quality rules below (failed_le_total, loc_churn_consistency) are
+    type: custom - they encode cross-field logic that only this project's
+    own validation engine (src/cfr_demo/contracts/native_engine.py) knows
+    how to execute. A generic ODCS-reading tool can lint this document but
+    cannot run those two checks unless it implements the same rule by name.
+
+servers:
+  - server: local_csv
+    type: local
+    path: ./data/gold_export/{model}.csv
+    format: csv
+
+schema:
+  - name: gold_release_outcomes
+    physicalType: table
+    description: >
+      One row per release, with the computed change-failure flag. Built by
+      src/cfr_demo/gold.py:build_gold_release_outcomes.
+    properties:
+      - name: release_id
+        logicalType: string
+        required: true
+        unique: true
+        primaryKey: true
+        examples: ["PAY-REL-0001"]
+      - name: team
+        logicalType: string
+        required: true
+        enum: &team_enum
+          - value: Payments
+          - value: Checkout
+          - value: Search
+          - value: Identity
+          - value: Platform
+          - value: Mobile
+      - name: release_date
+        logicalType: date
+        required: true
+      - name: month
+        logicalType: string
+        required: true
+        logicalTypeOptions:
+          pattern: "^\\d{4}-\\d{2}$"
+      - name: release_type
+        logicalType: string
+        required: true
+        enum:
+          - value: patch
+          - value: minor
+          - value: major
+      - name: is_failed
+        logicalType: integer
+        required: true
+        enum:
+          - value: 0
+          - value: 1
+      - name: linked_defect_count
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: linked_incident_count
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+
+  - name: gold_team_monthly_metrics
+    physicalType: table
+    description: >
+      Team x month rollup: change failure rate plus PR throughput, LOC
+      churn, and defect/incident volume for context. Built by
+      src/cfr_demo/gold.py:build_gold_team_monthly_metrics.
+    properties:
+      - name: team
+        logicalType: string
+        required: true
+        enum: *team_enum
+      - name: month
+        logicalType: string
+        required: true
+        logicalTypeOptions:
+          pattern: "^\\d{4}-\\d{2}$"
+      - name: total_deployments
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: failed_deployments
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: change_failure_rate
+        logicalType: number
+        required: false
+        description: >
+          failed_deployments / total_deployments. Null exactly when
+          total_deployments is 0 for that team/month (0/0 is undefined,
+          not 0) - this was a real edge case the contract caught on the
+          first run against actual data.
+        logicalTypeOptions:
+          minimum: 0
+          maximum: 1
+      - name: pr_count
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: lines_added
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: lines_deleted
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: loc_churn
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: defect_count
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+      - name: incident_count
+        logicalType: integer
+        required: true
+        logicalTypeOptions:
+          minimum: 0
+    quality:
+      - id: failed_le_total
+        type: custom
+        engine: native
+        severity: error
+        dimension: consistency
+        implementation: |
+          Every row must satisfy: failed_deployments <= total_deployments.
+          A team cannot have more failed deployments than total deployments.
+      - id: loc_churn_consistency
+        type: custom
+        engine: native
+        severity: warning
+        dimension: accuracy
+        implementation: |
+          Every row should satisfy: loc_churn == lines_added + lines_deleted.
+          Flagged as a warning (not error) since it is derived/redundant
+          data, not a hard business invariant.

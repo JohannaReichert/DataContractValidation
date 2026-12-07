@@ -50,6 +50,134 @@ uv run python -m cfr_demo.gold
 
 # dashboard
 uv run streamlit run app/dashboard.py
+
+# Datenverträge vergleichen (eigene Engine + datacontract-cli)
+uv run cfr-validate-contracts --engine both --layer all
 ```
 
 Re-running the pipeline is idempotent — each layer fully replaces its tables.
+
+## Datenverträge (ODCS)
+
+Dieser Abschnitt erklärt, wie die Datenverträge in `contracts/` aufgebaut
+sind und wie sie zur Validierung genutzt werden.
+
+### Was ist ein Data Contract, was ist ODCS?
+
+Ein **Data Contract** ist eine explizite, maschinenlesbare Vereinbarung
+zwischen Daten-Produzent und -Konsument: welche Felder es gibt, welchen Typ
+sie haben, welche Werte erlaubt sind, welche Qualitätsregeln gelten. Statt
+"wir hoffen, die Daten sehen aus wie letzte Woche" gibt es eine Datei, die
+das explizit festschreibt - und gegen die man automatisch prüfen kann.
+
+**ODCS** (Open Data Contract Standard, Bitol/Linux Foundation) ist genau
+so eine Vertragssprache - ein YAML-Format mit festgelegten Feldern
+(`schema`, `properties`, `quality`, `servers`, ...). Wichtig zu verstehen:
+**ODCS beschreibt nur das Format.** Der Standard selbst führt keine einzige
+Prüfung aus - dafür braucht man eine **Engine**, die die YAML-Datei liest
+und tatsächlich gegen Daten testet. Dieses Projekt zeigt genau diesen
+Unterschied, indem es **zwei** solcher Engines gegenüberstellt.
+
+### Zwei Verträge, zwei Vertrauensstufen
+
+- **`contracts/bronze_data_contract.odcs.yaml`**: Bronze landet roh (jede
+  Spalte als `logicalType: string`, exakt wie aus den Quellsystemen
+  exportiert). Der Vertrag garantiert deshalb nur **Struktur**: welche
+  Spalten existieren müssen, welche Schlüssel eindeutig/nicht leer sein
+  müssen.
+- **`contracts/gold_data_contract.odcs.yaml`**: Gold ist die von Silver
+  abgeleitete, fachlich nutzbare Schicht. Hier verspricht der Vertrag
+  echte Typen (`integer`, `number`, `date`), Wertebereiche (z. B.
+  `team` nur aus den sechs bekannten Teams) und fachliche Invarianten
+  (`change_failure_rate` zwischen 0 und 1, `failed_deployments <=
+  total_deployments`).
+
+Je näher man am fachlichen Endprodukt ist, desto strenger wird der
+Vertrag - das ist Absicht, nicht Zufall.
+
+### Aufbau einer Vertragsdatei (Kurzbeispiel)
+
+```yaml
+schema:
+  - name: gold_team_monthly_metrics
+    properties:
+      - name: change_failure_rate
+        logicalType: number
+        required: false        # 0/0 ist undefiniert, nicht 0 - siehe unten
+        logicalTypeOptions:
+          minimum: 0
+          maximum: 1
+    quality:
+      - id: failed_le_total    # eine Regel über mehrere Spalten zugleich
+        type: custom
+        engine: native
+        severity: error
+        implementation: |
+          failed_deployments <= total_deployments muss immer gelten.
+```
+
+`required`, `unique` und `enum` sind einfache, strukturelle Feld-Eigenschaften.
+Die `quality`-Liste ist der erweiterbare Teil: `type: library`-Regeln
+(`nullValues`, `invalidValues`, `rowCount`, ...) sind standardisiert und
+von jeder ODCS-fähigen Engine ausführbar. `type: custom`-Regeln (wie
+`failed_le_total` oben) sind dagegen **nur ein Name plus eine
+Beschreibung** - ob und wie sie ausgeführt werden, hängt vollständig davon
+ab, ob die jeweilige Engine eine passende Implementierung dafür hat.
+
+Diese Unterscheidung wurde beim ersten echten Testlauf sofort relevant:
+`change_failure_rate` war ursprünglich als `required: true` deklariert,
+aber für Team/Monat-Kombinationen ganz ohne Releases ist der Wert
+mathematisch undefiniert (0/0), nicht 0. Der Vertrag hat diesen echten
+Kantenfall beim ersten Lauf gegen echte Daten sofort aufgedeckt - und
+wurde entsprechend korrigiert (`required: false`, mit Begründung im
+`description`-Feld).
+
+### Die zwei Engines im Vergleich
+
+1. **Eigene Engine** (`src/cfr_demo/contracts/native_engine.py`, ca. 200
+   Zeilen Python): liest dieselbe YAML-Datei, prüft `required`/`unique`/
+   `enum`/`logicalTypeOptions` sowie alle `quality`-Regeln - **inklusive**
+   der `type: custom`-Regeln, über eine kleine Registry
+   (`CUSTOM_RULES`), die den Regelnamen (`id`) auf eine Python-Funktion
+   abbildet. Läuft automatisch am Ende von `bronze.run()` und `gold.run()`
+   mit - ein Verstoß mit `severity: error` wirft eine
+   `DataContractViolation` und bricht die Pipeline ab.
+2. **`datacontract-cli`** (`uv run datacontract test ...`): ein
+   eigenständiges, etabliertes Open-Source-Tool, das ODCS-Verträge direkt
+   liest - **ohne jeden Übersetzungscode unsererseits**. `datacontract
+   lint` prüft, ob die Vertragsdatei selbst gültiges ODCS ist;
+   `datacontract test` führt die Regeln gegen echte Daten aus (bei Bronze
+   direkt gegen die Roh-CSVs, bei Gold gegen einen CSV-Export der
+   SQLite-Tabellen, da das Tool kein SQLite unterstützt - siehe
+   `export_gold_to_csv` in `src/cfr_demo/gold.py`).
+
+**Empirisches Ergebnis dieses Vergleichs** (reproduzierbar mit
+`uv run cfr-validate-contracts --engine both --layer all`): Bei absichtlich
+kaputten Testdaten (`team` außerhalb der erlaubten Werte,
+`change_failure_rate > 1`, UND `failed_deployments > total_deployments`)
+fanden **beide** Engines die ersten zwei Verstöße (`enum`,
+`logicalTypeOptions` - beides `type: library`-Regeln). Den dritten
+Verstoß - die `type: custom`-Regel `failed_le_total` - fand **nur** die
+eigene Engine. `datacontract-cli` generiert für `type: custom`-Regeln gar
+keinen Check; sie taucht im Testlauf schlicht nicht auf. Das ist exakt der
+reale Kompromiss: standardisierte Regeln sind portabel zwischen Werkzeugen,
+projektspezifische Regeln sind an die Engine gebunden, die sie
+implementiert.
+
+### Befehle
+
+```bash
+# läuft automatisch mit (nur die eigene Engine, schneller Pfad):
+uv run python -m cfr_demo.pipeline
+
+# manueller Vergleich beider Engines, beide Verträge:
+uv run cfr-validate-contracts --engine both --layer all
+
+# nur eine Engine / nur eine Schicht:
+uv run cfr-validate-contracts --engine native --layer gold
+uv run cfr-validate-contracts --engine datacontract --layer bronze
+
+# datacontract-cli direkt:
+uv run datacontract lint contracts/gold_data_contract.odcs.yaml
+uv run datacontract test contracts/gold_data_contract.odcs.yaml
+```

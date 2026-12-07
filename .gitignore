@@ -1,0 +1,14 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Generated sample data & local warehouse (recreated by scripts/generate_data.py + pipeline)
+/data/raw/**/*.csv
+/data/warehouse.db

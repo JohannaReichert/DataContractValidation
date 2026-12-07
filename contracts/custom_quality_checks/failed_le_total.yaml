@@ -1,0 +1,9 @@
+name: Failed deployments within total
+description: "No row has more failed_deployments than total_deployments."
+owner: cfr-demo
+dimension: consistency
+queries:
+  default: |
+    SELECT COUNT(*) FROM ${table}
+    WHERE failed_deployments > total_deployments
+mustBe: 0

@@ -12,10 +12,13 @@ description:
     cross-field consistency rules).
   limitations: >
     Two quality rules below (failed_le_total, loc_churn_consistency) are
-    type: custom - they encode cross-field logic that only this project's
-    own validation engine (src/cfr_demo/contracts/native_engine.py) knows
-    how to execute. A generic ODCS-reading tool can lint this document but
-    cannot run those two checks unless it implements the same rule by name.
+    type: custom - cross-field logic with no ODCS built-in. They are
+    declared engine: datacontract-cli and backed by SQL check definitions
+    in contracts/custom_quality_checks/, so datacontract-cli's own
+    extension mechanism can run them (via --custom-quality-checks). This
+    project's own engine (src/cfr_demo/contracts/native_engine.py) also
+    runs them, independently, via a Python implementation keyed by the
+    same rule id.
 
 servers:
   - server: local_csv
@@ -148,18 +151,27 @@ schema:
     quality:
       - id: failed_le_total
         type: custom
-        engine: native
+        engine: datacontract-cli
         severity: error
         dimension: consistency
-        implementation: |
-          Every row must satisfy: failed_deployments <= total_deployments.
-          A team cannot have more failed deployments than total deployments.
+        description: >
+          failed_deployments must never exceed total_deployments. Backed by
+          contracts/custom_quality_checks/failed_le_total.yaml for
+          datacontract-cli; also run independently by this project's own
+          native engine (same rule id, separate Python implementation).
+        implementation:
+          check: failed_le_total
+          arguments: {}
       - id: loc_churn_consistency
         type: custom
-        engine: native
+        engine: datacontract-cli
         severity: warning
         dimension: accuracy
-        implementation: |
-          Every row should satisfy: loc_churn == lines_added + lines_deleted.
-          Flagged as a warning (not error) since it is derived/redundant
-          data, not a hard business invariant.
+        description: >
+          loc_churn should equal lines_added + lines_deleted. Warning, not
+          error, since it is derived/redundant data rather than a hard
+          business invariant. Backed by
+          contracts/custom_quality_checks/loc_churn_consistency.yaml.
+        implementation:
+          check: loc_churn_consistency
+          arguments: {}

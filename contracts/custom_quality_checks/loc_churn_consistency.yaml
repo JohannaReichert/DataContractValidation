@@ -1,0 +1,9 @@
+name: LOC churn consistency
+description: "loc_churn equals lines_added + lines_deleted on every row."
+owner: cfr-demo
+dimension: accuracy
+queries:
+  default: |
+    SELECT COUNT(*) FROM ${table}
+    WHERE loc_churn != lines_added + lines_deleted
+mustBe: 0

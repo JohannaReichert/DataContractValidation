@@ -7,6 +7,10 @@
 - ``datacontract``: shells out to ``datacontract-cli``, which also reads
   the contract YAML directly (no translation code of ours involved) and
   tests it against the raw CSVs (bronze) / an on-demand CSV export (gold).
+  The two ``type: custom`` rules on gold are backed by SQL check
+  definitions in ``contracts/custom_quality_checks/`` so datacontract-cli
+  can run them too, via its own ``--custom-quality-checks`` extension
+  point - no translation code needed there either.
 """
 
 from __future__ import annotations
@@ -18,6 +22,8 @@ import sys
 from cfr_demo.contracts import native_engine
 from cfr_demo.db import get_connection
 from cfr_demo.gold import export_gold_to_csv
+
+CUSTOM_QUALITY_CHECKS_DIR = native_engine.CONTRACTS_DIR / "custom_quality_checks"
 
 
 def _run_native(layer: str, conn) -> list[native_engine.Violation]:
@@ -40,8 +46,11 @@ def _run_datacontract(layer: str, conn) -> int:
     exit_code = 0
     for path in paths:
         for subcommand in ("lint", "test"):
+            command = ["datacontract", subcommand, str(path)]
+            if subcommand == "test":
+                command += ["--custom-quality-checks", str(CUSTOM_QUALITY_CHECKS_DIR)]
             print(f"\n=== datacontract {subcommand} {path.name} ===")
-            result = subprocess.run(["datacontract", subcommand, str(path)])
+            result = subprocess.run(command)
             exit_code = exit_code or result.returncode
     return exit_code
 

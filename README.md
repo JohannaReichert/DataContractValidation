@@ -110,10 +110,11 @@ schema:
     quality:
       - id: failed_le_total    # eine Regel über mehrere Spalten zugleich
         type: custom
-        engine: native
+        engine: datacontract-cli
         severity: error
-        implementation: |
-          failed_deployments <= total_deployments muss immer gelten.
+        implementation:
+          check: failed_le_total   # verweist auf contracts/custom_quality_checks/failed_le_total.yaml
+          arguments: {}
 ```
 
 `required`, `unique` und `enum` sind einfache, strukturelle Feld-Eigenschaften.
@@ -151,18 +152,35 @@ wurde entsprechend korrigiert (`required: false`, mit Begründung im
    SQLite-Tabellen, da das Tool kein SQLite unterstützt - siehe
    `export_gold_to_csv` in `src/cfr_demo/gold.py`).
 
-**Empirisches Ergebnis dieses Vergleichs** (reproduzierbar mit
-`uv run cfr-validate-contracts --engine both --layer all`): Bei absichtlich
-kaputten Testdaten (`team` außerhalb der erlaubten Werte,
-`change_failure_rate > 1`, UND `failed_deployments > total_deployments`)
-fanden **beide** Engines die ersten zwei Verstöße (`enum`,
-`logicalTypeOptions` - beides `type: library`-Regeln). Den dritten
-Verstoß - die `type: custom`-Regel `failed_le_total` - fand **nur** die
-eigene Engine. `datacontract-cli` generiert für `type: custom`-Regeln gar
-keinen Check; sie taucht im Testlauf schlicht nicht auf. Das ist exakt der
-reale Kompromiss: standardisierte Regeln sind portabel zwischen Werkzeugen,
-projektspezifische Regeln sind an die Engine gebunden, die sie
-implementiert.
+**Empirisches Ergebnis, Teil 1 - die Lücke:** Bei absichtlich kaputten
+Testdaten (`team` außerhalb der erlaubten Werte, `change_failure_rate > 1`,
+UND `failed_deployments > total_deployments`) fanden **beide** Engines die
+ersten zwei Verstöße (`enum`, `logicalTypeOptions` - beides `type:
+library`-Regeln). Den dritten Verstoß - die `type: custom`-Regel
+`failed_le_total` - fand zunächst **nur** die eigene Engine.
+`datacontract-cli` generierte für `type: custom`-Regeln mit `engine: native`
+gar keinen Check; der Verstoß tauchte im Testlauf schlicht nicht auf.
+
+**Teil 2 - die Lücke schließen:** `datacontract-cli` hat tatsächlich einen
+eigenen Erweiterungsmechanismus für genau diesen Fall - aber nur für
+`engine: datacontract-cli`. Man definiert die Regel einmal als
+parametrisierten SQL-Check in einer eigenen YAML-Datei
+(`contracts/custom_quality_checks/failed_le_total.yaml`,
+`.../loc_churn_consistency.yaml`), referenziert sie im Vertrag über
+`implementation: {check: <id>, arguments: {...}}` und übergibt den Ordner
+beim Testlauf: `--custom-quality-checks contracts/custom_quality_checks`.
+Danach führt **auch** `datacontract-cli` beide Custom-Regeln aus (58 statt
+56 Checks) - über seinen eigenen, offiziellen Mechanismus, nicht über
+Übersetzungscode von uns. Die eigene Engine führt dieselben zwei Regeln
+weiterhin unabhängig aus (ihr Lookup schaut nur auf die `id`, nicht auf
+`engine:`) - zwei getrennte, echte Implementierungen derselben
+Geschäftsregel: Python für die eigene Engine, SQL für `datacontract-cli`.
+
+Das ist der reale Kompromiss bei `type: custom`: Es gibt keine
+Standard-Ausführung, aber es gibt pro Engine einen (unterschiedlichen)
+Weg, die Regel anzuschließen. `type: library`-Regeln sind sofort portabel;
+`type: custom`-Regeln verlangen für jede Engine, die sie ausführen soll,
+eine eigene, passende Implementierung.
 
 ### Befehle
 
@@ -177,7 +195,8 @@ uv run cfr-validate-contracts --engine both --layer all
 uv run cfr-validate-contracts --engine native --layer gold
 uv run cfr-validate-contracts --engine datacontract --layer bronze
 
-# datacontract-cli direkt:
+# datacontract-cli direkt, inklusive der beiden Custom-SQL-Checks:
 uv run datacontract lint contracts/gold_data_contract.odcs.yaml
-uv run datacontract test contracts/gold_data_contract.odcs.yaml
+uv run datacontract test contracts/gold_data_contract.odcs.yaml \
+  --custom-quality-checks contracts/custom_quality_checks
 ```

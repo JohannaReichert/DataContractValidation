@@ -107,6 +107,10 @@ def _run_quality_rule(df: pd.DataFrame, table: str, prop_name: str | None, q: di
     description = q.get("description", "")
 
     if q.get("type") == "custom":
+        # Dispatched by rule id only, regardless of the contract's declared
+        # `engine:` - so this still runs rules declared for another engine
+        # (e.g. engine: datacontract-cli), independently of whether that
+        # other engine's own implementation also runs them.
         fn = CUSTOM_RULES.get(rule_id)
         if fn is None:
             return [

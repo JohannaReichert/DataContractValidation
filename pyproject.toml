@@ -16,6 +16,7 @@ dependencies = [
 cfr-generate-data = "cfr_demo.generate_data:main"
 cfr-run-pipeline = "cfr_demo.pipeline:main"
 cfr-validate-contracts = "cfr_demo.contracts.cli:main"
+cfr-generate-demo-problems = "cfr_demo.contracts.demo_problem_data:main"
 
 [build-system]
 requires = ["hatchling"]

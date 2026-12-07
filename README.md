@@ -48,8 +48,12 @@ uv run python -m cfr_demo.bronze
 uv run python -m cfr_demo.silver
 uv run python -m cfr_demo.gold
 
-# dashboard
+# dashboards (CFR dashboard + a "Data Validation" page, via the sidebar)
 uv run streamlit run app/dashboard.py
+
+# generate sample data with deliberately injected problems, for the
+# "Data Validation" dashboard page to have something to show
+uv run cfr-generate-demo-problems
 
 # Datenverträge vergleichen (eigene Engine + datacontract-cli)
 uv run cfr-validate-contracts --engine both --layer all
@@ -200,3 +204,16 @@ uv run datacontract lint contracts/gold_data_contract.odcs.yaml
 uv run datacontract test contracts/gold_data_contract.odcs.yaml \
   --custom-quality-checks contracts/custom_quality_checks
 ```
+
+### Validierungs-Dashboard
+
+Beide Engines lassen sich auch visuell vergleichen: `uv run streamlit run
+app/dashboard.py` öffnet neben dem CFR-Dashboard eine zweite Seite ("Data
+Validation", über die Sidebar) mit beiden Engines als getrennten,
+untereinander angeordneten Abschnitten. Ein Umschalter wählt zwischen den
+echten (sauberen) Daten und einem kleinen Beispieldatensatz mit absichtlich
+eingebauten Fehlern (`uv run cfr-generate-demo-problems` erzeugt ihn unter
+`data/demo_problems/` - jede Regelart ist mindestens einmal verletzt, von
+`required`/`unique`/`enum` bis zu den beiden `type: custom`-Regeln). Dafür
+haben beide Verträge einen zweiten `servers`-Eintrag (`demo_problems`), der
+auf diesen Beispieldatensatz zeigt, ohne die echten Daten anzufassen.

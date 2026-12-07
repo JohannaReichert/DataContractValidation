@@ -17,6 +17,13 @@ DB_PATH = DATA_DIR / "warehouse.db"
 # SQLite backend) can test the gold contract against real data.
 GOLD_EXPORT_DIR = DATA_DIR / "gold_export"
 
+# Deliberately broken sample data, for demonstrating what a contract
+# violation looks like on the validation dashboard. Never fed into the
+# real pipeline/warehouse.
+DEMO_PROBLEMS_DIR = DATA_DIR / "demo_problems"
+DEMO_PROBLEMS_BRONZE_DIR = DEMO_PROBLEMS_DIR / "bronze"
+DEMO_PROBLEMS_GOLD_DIR = DEMO_PROBLEMS_DIR / "gold"
+
 TEAMS = [
     "Payments",
     "Checkout",

@@ -48,7 +48,10 @@ def _run_datacontract(layer: str, conn) -> int:
         for subcommand in ("lint", "test"):
             command = ["datacontract", subcommand, str(path)]
             if subcommand == "test":
-                command += ["--custom-quality-checks", str(CUSTOM_QUALITY_CHECKS_DIR)]
+                # Each contract now also defines a "demo_problems" server
+                # (for the validation dashboard) - pin to the real one here
+                # so this CLI's behavior doesn't change.
+                command += ["--server", "local_csv", "--custom-quality-checks", str(CUSTOM_QUALITY_CHECKS_DIR)]
             print(f"\n=== datacontract {subcommand} {path.name} ===")
             result = subprocess.run(command)
             exit_code = exit_code or result.returncode

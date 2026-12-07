@@ -13,3 +13,4 @@ wheels/
 /data/raw/**/*.csv
 /data/warehouse.db
 /data/gold_export/
+/data/demo_problems/
